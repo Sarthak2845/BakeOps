@@ -63,6 +63,7 @@ export default function OrderDetailScreen() {
   const currentIndex = PIPELINE.indexOf(order.status);
   const nextStatus = order.status === 'CANCELLED' ? null : PIPELINE[currentIndex + 1];
   const canCancel = order.status !== 'DELIVERED' && order.status !== 'CANCELLED';
+  const canEdit = canCancel;
   const trackingUrl = business ? ordersApi.trackingUrl(business.slug, order.id) : null;
 
   function sendTrackingLink() {
@@ -110,10 +111,21 @@ export default function OrderDetailScreen() {
         <Pressable onPress={() => router.back()} style={styles.backButton}>
           <Ionicons name="chevron-back" size={20} color={Colors.text} />
         </Pressable>
-        <View>
+        <View style={styles.headerTitle}>
           <AppText variant="eyebrow">Order</AppText>
-          <AppText variant="h2">{order.customer.name}</AppText>
+          <AppText variant="h2" numberOfLines={1}>
+            {order.customer.name}
+          </AppText>
         </View>
+        {canEdit ? (
+          <Pressable
+            onPress={() => router.push(`/orders/${order.id}/edit`)}
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel="Edit order">
+            <Ionicons name="pencil" size={18} color={Colors.brand} />
+          </Pressable>
+        ) : null}
       </View>
 
       <Card style={styles.contactCard}>
@@ -189,6 +201,15 @@ export default function OrderDetailScreen() {
         </AppText>
       ) : null}
 
+      {order.notes ? (
+        <Card tone="muted" style={styles.notesCard}>
+          <AppText variant="small" color={Colors.textMuted}>
+            Notes
+          </AppText>
+          <AppText variant="body">{order.notes}</AppText>
+        </Card>
+      ) : null}
+
       <View style={styles.actions}>
         {nextStatus ? <Button label={`Mark as ${PIPELINE_LABEL[nextStatus]}`} onPress={() => advance(nextStatus)} loading={busy} /> : null}
 
@@ -227,6 +248,12 @@ const styles = themedStyles(() => ({
     alignItems: 'center',
     gap: Spacing.two,
     marginTop: Spacing.two,
+  },
+  headerTitle: {
+    flex: 1,
+  },
+  notesCard: {
+    gap: 2,
   },
   backButton: {
     width: 36,

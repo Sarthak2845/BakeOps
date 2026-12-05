@@ -90,6 +90,21 @@ export function useCreateOrder() {
   });
 }
 
+export function useUpdateOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: Parameters<typeof ordersApi.update>[1] }) => ordersApi.update(id, input),
+    onSuccess: ({ order }) => {
+      qc.setQueryData(['order', order.id], order);
+      qc.invalidateQueries({ queryKey: ['orders'] });
+      qc.invalidateQueries({ queryKey: ['order', order.id] });
+      // A billed order's balance and payment status feed the Money tab.
+      qc.invalidateQueries({ queryKey: ['invoices'] });
+      if (order.invoice) qc.invalidateQueries({ queryKey: ['invoice', order.invoice.id] });
+    },
+  });
+}
+
 export function useUpdateOrderStatus() {
   const qc = useQueryClient();
   return useMutation({
