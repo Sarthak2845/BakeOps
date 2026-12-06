@@ -85,6 +85,52 @@ describe("orders", () => {
     expect(reopen.status).toBe(400);
   });
 
+  it("stores a cancellation reason only when the order is cancelled", async () => {
+    const create = await request(app)
+      .post("/api/orders")
+      .set(auth())
+      .send({ customerId, items: [{ description: "Fruit cake", quantity: 1, unitPrice: 700 }] });
+    const orderId = create.body.order.id;
+
+    const confirm = await request(app)
+      .patch(`/api/orders/${orderId}/status`)
+      .set(auth())
+      .send({ status: "CONFIRMED", cancellationReason: "ignored" });
+    expect(confirm.status).toBe(200);
+    expect(confirm.body.order.cancellationReason).toBeNull();
+
+    const tooLong = await request(app)
+      .patch(`/api/orders/${orderId}/status`)
+      .set(auth())
+      .send({ status: "CANCELLED", cancellationReason: "x".repeat(201) });
+    expect(tooLong.status).toBe(400);
+
+    const cancel = await request(app)
+      .patch(`/api/orders/${orderId}/status`)
+      .set(auth())
+      .send({ status: "CANCELLED", cancellationReason: "  Customer cancelled  " });
+    expect(cancel.status).toBe(200);
+    expect(cancel.body.order.status).toBe("CANCELLED");
+    expect(cancel.body.order.cancellationReason).toBe("Customer cancelled");
+
+    const fetched = await request(app).get(`/api/orders/${orderId}`).set(auth());
+    expect(fetched.body.order.cancellationReason).toBe("Customer cancelled");
+  });
+
+  it("cancels without a reason", async () => {
+    const create = await request(app)
+      .post("/api/orders")
+      .set(auth())
+      .send({ customerId, items: [{ description: "Donuts", quantity: 6, unitPrice: 40 }] });
+
+    const cancel = await request(app)
+      .patch(`/api/orders/${create.body.order.id}/status`)
+      .set(auth())
+      .send({ status: "CANCELLED", cancellationReason: "" });
+    expect(cancel.status).toBe(200);
+    expect(cancel.body.order.cancellationReason).toBeNull();
+  });
+
   it("filters orders by status", async () => {
     const res = await request(app).get("/api/orders").set(auth()).query({ status: "CANCELLED" });
     expect(res.status).toBe(200);

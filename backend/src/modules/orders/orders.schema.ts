@@ -39,6 +39,8 @@ export type UpdateOrderInput = z.infer<typeof updateOrderSchema>;
 
 export const updateOrderStatusSchema = z.object({
   status: orderStatusSchema,
+  // Stored only when the order moves to CANCELLED; ignored for any other status.
+  cancellationReason: z.string().trim().max(200).nullable().optional(),
 });
 export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;
 

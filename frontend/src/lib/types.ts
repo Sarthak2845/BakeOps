@@ -92,6 +92,8 @@ export interface Order {
   totalAmount: string;
   balanceDue: string;
   notes: string | null;
+  /** Set when the order was cancelled with a reason. */
+  cancellationReason: string | null;
   createdAt: string;
   updatedAt: string;
   items: OrderItem[];
