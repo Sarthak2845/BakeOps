@@ -182,7 +182,12 @@ export async function updateOrder(businessId: string, orderId: string, input: Up
   return updated;
 }
 
-export async function updateOrderStatus(businessId: string, orderId: string, status: string) {
+export async function updateOrderStatus(
+  businessId: string,
+  orderId: string,
+  status: string,
+  cancellationReason?: string | null
+) {
   const order = await findOrderOrThrow(businessId, orderId);
 
   try {
@@ -195,15 +200,26 @@ export async function updateOrderStatus(businessId: string, orderId: string, sta
     throw err;
   }
 
+  // The reason belongs to the act of cancelling: other statuses (and repeat
+  // cancels) leave it alone, so older clients that send only { status } still work.
+  const cancelling = status === "CANCELLED" && order.status !== "CANCELLED";
+  const reason = cancelling ? cancellationReason?.trim() || null : undefined;
+
   const updated = await prisma.order.update({
     where: { id: orderId },
-    data: { status: status as OrderStatus },
+    data: { status: status as OrderStatus, cancellationReason: reason },
     include: { items: true, customer: true, invoice: true },
   });
 
   if (order.status !== status) {
     log.info(
-      { event: "order.status_changed", orderId, fromStatus: order.status, toStatus: status },
+      {
+        event: "order.status_changed",
+        orderId,
+        fromStatus: order.status,
+        toStatus: status,
+        ...(cancelling ? { cancellationReason: reason } : {}),
+      },
       `order status ${order.status} -> ${status}`
     );
   }
