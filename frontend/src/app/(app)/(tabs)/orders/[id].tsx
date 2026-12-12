@@ -126,6 +126,13 @@ export default function OrderDetailScreen() {
           ) : null}
         </View>
         <View style={styles.contactActions}>
+          <Pressable
+            style={styles.iconButton}
+            onPress={() => router.push(`/customers/${order.customerId}`)}
+            accessibilityRole="button"
+            accessibilityLabel={`Edit ${order.customer.name}`}>
+            <Ionicons name="create-outline" size={18} color={Colors.text} />
+          </Pressable>
           <Pressable style={styles.iconButton} onPress={() => openWhatsApp(order.customer.phone, `Hi ${order.customer.name}!`).catch((e) => toast.fromError(e))}>
             <Ionicons name="logo-whatsapp" size={18} color={Colors.success} />
           </Pressable>

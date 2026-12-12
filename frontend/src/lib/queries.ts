@@ -26,6 +26,22 @@ export function useCreateCustomer() {
   });
 }
 
+export function useUpdateCustomer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: Parameters<typeof customersApi.update>[1] }) => customersApi.update(id, input),
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: ['customers'] });
+      qc.invalidateQueries({ queryKey: ['customer', vars.id] });
+      // Orders and invoices carry the customer's name and phone.
+      qc.invalidateQueries({ queryKey: ['orders'] });
+      qc.invalidateQueries({ queryKey: ['order'] });
+      qc.invalidateQueries({ queryKey: ['invoices'] });
+      qc.invalidateQueries({ queryKey: ['invoice'] });
+    },
+  });
+}
+
 export function useProducts(search: string, enabled = true) {
   return useQuery({
     queryKey: ['products', search],
