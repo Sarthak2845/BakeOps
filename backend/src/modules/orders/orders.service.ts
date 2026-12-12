@@ -145,11 +145,25 @@ export async function updateOrder(businessId: string, orderId: string, input: Up
     unitPrice: Number(i.unitPrice),
   }));
 
-  const { lineItems, totalAmount, balanceDue } = computeTotals(items, advancePaid);
+  const { lineItems, totalAmount, balanceDue: unpaid } = computeTotals(items, advancePaid);
+  let balanceDue = unpaid;
 
   const updated = await prisma.$transaction(async (tx) => {
     if (input.items) {
       await tx.orderItem.deleteMany({ where: { orderId } });
+    }
+
+    // A billed order may already have payments: the balance must count them, and
+    // the invoice's status follows the new total (the receipt and PDF render live).
+    if (order.invoice) {
+      const payments = await tx.payment.findMany({ where: { invoiceId: order.invoice.id } });
+      const paid = payments.reduce((sum, p) => sum + Number(p.amount), 0);
+      balanceDue = Math.max(0, Math.round((unpaid - paid) * 100) / 100);
+      const received = advancePaid + paid;
+      await tx.invoice.update({
+        where: { id: order.invoice.id },
+        data: { paymentStatus: received <= 0 ? "UNPAID" : balanceDue <= 0 ? "PAID" : "PARTIAL" },
+      });
     }
 
     return tx.order.update({
@@ -173,6 +187,7 @@ export async function updateOrder(businessId: string, orderId: string, input: Up
       orderId,
       changedFields: Object.keys(input).filter((k) => input[k as keyof UpdateOrderInput] !== undefined),
       itemsReplaced: Boolean(input.items),
+      invoiced: Boolean(order.invoice),
       totalAmount: { from: Number(order.totalAmount), to: totalAmount },
       balanceDue: { from: Number(order.balanceDue), to: balanceDue },
     },
