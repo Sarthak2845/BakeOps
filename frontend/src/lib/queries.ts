@@ -109,7 +109,8 @@ export function useCreateOrder() {
 export function useUpdateOrderStatus() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, status }: { id: string; status: OrderStatus }) => ordersApi.updateStatus(id, status),
+    mutationFn: ({ id, status, cancellationReason }: { id: string; status: OrderStatus; cancellationReason?: string | null }) =>
+      ordersApi.updateStatus(id, status, cancellationReason),
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: ['orders'] });
       qc.invalidateQueries({ queryKey: ['order', vars.id] });

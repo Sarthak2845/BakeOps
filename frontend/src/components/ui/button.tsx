@@ -5,7 +5,7 @@ import { BrandGradient, Colors, Fonts, FontSizes, Radii, Spacing, themedStyles }
 import { AppText } from './text';
 import { useTheme } from '@/lib/theme-context';
 
-export type ButtonVariant = 'primary' | 'success' | 'outline' | 'ghost';
+export type ButtonVariant = 'primary' | 'success' | 'danger' | 'outline' | 'ghost';
 
 export type ButtonProps = Omit<PressableProps, 'style'> & {
   label: string;
@@ -56,6 +56,8 @@ function variantStyle(variant: ButtonVariant) {
   switch (variant) {
     case 'success':
       return { backgroundColor: Colors.success };
+    case 'danger':
+      return { backgroundColor: Colors.danger };
     case 'outline':
       return { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: Colors.border };
     case 'ghost':

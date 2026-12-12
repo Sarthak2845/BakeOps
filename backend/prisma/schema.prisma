@@ -124,6 +124,8 @@ model Order {
   totalAmount   Decimal     @default(0) @db.Decimal(12, 2)
   balanceDue    Decimal     @default(0) @db.Decimal(12, 2)
   notes         String?
+  /// Why the order was cancelled, if the baker said; set only when moving to CANCELLED.
+  cancellationReason String?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 

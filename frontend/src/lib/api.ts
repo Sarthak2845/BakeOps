@@ -192,10 +192,11 @@ export const ordersApi = {
       body: JSON.stringify(input),
     });
   },
-  updateStatus(id: string, status: OrderStatus) {
+  /** `cancellationReason` is stored only when cancelling. */
+  updateStatus(id: string, status: OrderStatus, cancellationReason?: string | null) {
     return apiFetch<{ order: Order }>(`/api/orders/${id}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify(status === 'CANCELLED' ? { status, cancellationReason: cancellationReason ?? null } : { status }),
     });
   },
   remove(id: string) {
