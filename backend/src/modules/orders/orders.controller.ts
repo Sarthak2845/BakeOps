@@ -39,7 +39,8 @@ export async function updateOrderStatusHandler(req: Request, res: Response) {
   const order = await ordersService.updateOrderStatus(
     req.auth!.businessId,
     getParam(req.params, "id"),
-    req.body.status
+    req.body.status,
+    req.body.cancellationReason
   );
   res.json({ order });
 }

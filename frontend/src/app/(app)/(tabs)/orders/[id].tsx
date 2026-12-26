@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
+import { CancelOrderModal } from '@/components/cancel-order-modal';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ErrorState } from '@/components/ui/error-state';
@@ -35,6 +36,7 @@ export default function OrderDetailScreen() {
   const updateStatus = useUpdateOrderStatus();
   const generateInvoice = useGenerateInvoice();
   const [busy, setBusy] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const toast = useToast();
   const { business } = useAuth();
 
@@ -87,7 +89,20 @@ export default function OrderDetailScreen() {
     try {
       await updateStatus.mutateAsync({ id: order!.id, status });
     } catch (err) {
-      toast.fromError(err, status === 'CANCELLED' ? 'Couldn’t cancel the order' : 'Couldn’t update the order');
+      toast.fromError(err, 'Couldn’t update the order');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelOrder(reason: string | null) {
+    setBusy(true);
+    try {
+      await updateStatus.mutateAsync({ id: order!.id, status: 'CANCELLED', cancellationReason: reason });
+      setCancelOpen(false);
+      toast.success('Order cancelled');
+    } catch (err) {
+      toast.fromError(err, 'Couldn’t cancel the order');
     } finally {
       setBusy(false);
     }
@@ -138,6 +153,13 @@ export default function OrderDetailScreen() {
           ) : null}
         </View>
         <View style={styles.contactActions}>
+          <Pressable
+            style={styles.iconButton}
+            onPress={() => router.push(`/customers/${order.customerId}`)}
+            accessibilityRole="button"
+            accessibilityLabel={`Edit ${order.customer.name}`}>
+            <Ionicons name="create-outline" size={18} color={Colors.text} />
+          </Pressable>
           <Pressable style={styles.iconButton} onPress={() => openWhatsApp(order.customer.phone, `Hi ${order.customer.name}!`).catch((e) => toast.fromError(e))}>
             <Ionicons name="logo-whatsapp" size={18} color={Colors.success} />
           </Pressable>
@@ -148,8 +170,13 @@ export default function OrderDetailScreen() {
       </Card>
 
       {order.status === 'CANCELLED' ? (
-        <Card tone="muted">
+        <Card tone="muted" style={styles.cancelledCard}>
           <AppText variant="bodyBold">This order was cancelled.</AppText>
+          {order.cancellationReason ? (
+            <AppText variant="body" color={Colors.textMuted}>
+              Reason: {order.cancellationReason}
+            </AppText>
+          ) : null}
         </Card>
       ) : (
         <View style={styles.pipeline}>
@@ -231,9 +258,11 @@ export default function OrderDetailScreen() {
         )}
 
         {canCancel ? (
-          <Button label="Cancel order" variant="ghost" onPress={() => advance('CANCELLED')} loading={busy} />
+          <Button label="Cancel order" variant="ghost" onPress={() => setCancelOpen(true)} disabled={busy} />
         ) : null}
       </View>
+
+      <CancelOrderModal visible={cancelOpen} onClose={() => setCancelOpen(false)} onConfirm={cancelOrder} busy={busy} />
     </Screen>
   );
 }
@@ -242,6 +271,9 @@ const styles = themedStyles(() => ({
   centerFill: {
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  cancelledCard: {
+    gap: 4,
   },
   headerRow: {
     flexDirection: 'row',
