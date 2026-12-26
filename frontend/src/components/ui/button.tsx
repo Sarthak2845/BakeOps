@@ -22,6 +22,10 @@ export function Button({ label, variant = 'primary', loading, fullWidth = true, 
 
   return (
     <Pressable
+      // Remount when the label or variant changes (e.g. "Mark ready" → "Delivered").
+      // Android otherwise keeps the old label's measurement and can leave the new
+      // text undrawn: an empty colored pill (#42).
+      key={`${variant}:${label}`}
       disabled={isDisabled}
       style={({ pressed }) => [
         styles.base,
@@ -36,7 +40,7 @@ export function Button({ label, variant = 'primary', loading, fullWidth = true, 
         <LinearGradient colors={BrandGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
       ) : null}
       {loading ? (
-        <ActivityIndicator color={variant === 'outline' || variant === 'ghost' ? Colors.text : Colors.white} />
+        <ActivityIndicator color={textColor(variant)} />
       ) : (
         <AppText
           variant="bodyBold"
