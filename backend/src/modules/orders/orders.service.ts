@@ -2,6 +2,7 @@ import { Prisma, type OrderStatus } from "@prisma/client";
 import { prisma } from "../../prisma";
 import { ApiError } from "../../utils/apiError";
 import { moduleLogger } from "../../utils/logger";
+import { settle } from "../../utils/settlement";
 import { MAX_MONEY } from "../../utils/validation";
 import type {
   CreateOrderInput,
@@ -158,11 +159,11 @@ export async function updateOrder(businessId: string, orderId: string, input: Up
     if (order.invoice) {
       const payments = await tx.payment.findMany({ where: { invoiceId: order.invoice.id } });
       const paid = payments.reduce((sum, p) => sum + Number(p.amount), 0);
-      balanceDue = Math.max(0, Math.round((unpaid - paid) * 100) / 100);
-      const received = advancePaid + paid;
+      const settled = settle(totalAmount, advancePaid, paid);
+      balanceDue = settled.balanceDue;
       await tx.invoice.update({
         where: { id: order.invoice.id },
-        data: { paymentStatus: received <= 0 ? "UNPAID" : balanceDue <= 0 ? "PAID" : "PARTIAL" },
+        data: { paymentStatus: settled.paymentStatus },
       });
     }
 

@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import request from "supertest";
+import { prisma } from "../src/prisma";
 import { app, cleanupBusiness, disconnectPrisma, registerBusiness } from "./testHelpers";
 
 describe("invoices (core loop)", () => {
@@ -66,13 +69,73 @@ describe("invoices (core loop)", () => {
     expect(partialPayment.status).toBe(201);
     expect(partialPayment.body.invoice.paymentStatus).toBe("PARTIAL");
 
+    // ₹100 advance + ₹500 + ₹900 = ₹1,500, the full total.
     const finalPayment = await request(app)
       .post(`/api/invoices/${invoiceId}/payments`)
       .set(auth())
-      .send({ amount: 1000, method: "upi" });
+      .send({ amount: 900, method: "upi" });
     expect(finalPayment.status).toBe(201);
     expect(finalPayment.body.invoice.paymentStatus).toBe("PAID");
     expect(Number(finalPayment.body.invoice.order.balanceDue)).toBe(0);
+  });
+
+  async function invoicedOrder(total: number, advancePaid: number) {
+    const order = await request(app)
+      .post("/api/orders")
+      .set(auth())
+      .send({ customerId, advancePaid, items: [{ description: "Cake", quantity: 1, unitPrice: total }] });
+    const invoice = await request(app).post(`/api/orders/${order.body.order.id}/invoice`).set(auth());
+    return { orderId: order.body.order.id as string, invoiceId: invoice.body.invoice.id as string };
+  }
+
+  const pay = (invoiceId: string, amount: number) =>
+    request(app).post(`/api/invoices/${invoiceId}/payments`).set(auth()).send({ amount, method: "cash" });
+
+  it("settles an order with an advance when the balance is paid in one go (#45)", async () => {
+    const { invoiceId } = await invoicedOrder(620, 200);
+
+    const res = await pay(invoiceId, 420);
+    expect(res.status).toBe(201);
+    expect(res.body.invoice.paymentStatus).toBe("PAID");
+    expect(Number(res.body.invoice.order.balanceDue)).toBe(0);
+  });
+
+  it("counts the advance across several payments (#45)", async () => {
+    const { invoiceId } = await invoicedOrder(620, 200);
+
+    const first = await pay(invoiceId, 200);
+    expect(first.body.invoice.paymentStatus).toBe("PARTIAL");
+    expect(Number(first.body.invoice.order.balanceDue)).toBe(220);
+
+    const second = await pay(invoiceId, 220);
+    expect(second.body.invoice.paymentStatus).toBe("PAID");
+    expect(Number(second.body.invoice.order.balanceDue)).toBe(0);
+  });
+
+  it("repairs invoices left wrong by the old rule (migration for #45)", async () => {
+    // State the old code produced: ₹1,400 paid on a ₹1,500 order with ₹100 advance.
+    const { orderId, invoiceId } = await invoicedOrder(1500, 100);
+    await prisma.payment.create({ data: { invoiceId, amount: 1400 } });
+    await prisma.order.update({ where: { id: orderId }, data: { balanceDue: 100 } });
+    await prisma.invoice.update({ where: { id: invoiceId }, data: { paymentStatus: "PARTIAL" } });
+    // And one with an advance but nothing paid on the invoice yet.
+    const untouched = await invoicedOrder(800, 300);
+
+    const sql = readFileSync(
+      join(__dirname, "../prisma/migrations/20261226000000_recompute_invoice_balances/migration.sql"),
+      "utf8"
+    );
+    for (const statement of sql.split(/;\s*\n/).filter((s) => /\b(UPDATE|WITH)\b/.test(s))) {
+      await prisma.$executeRawUnsafe(statement);
+    }
+
+    const fixed = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { order: true } });
+    expect(fixed.paymentStatus).toBe("PAID");
+    expect(Number(fixed.order.balanceDue)).toBe(0);
+
+    const partial = await prisma.invoice.findUniqueOrThrow({ where: { id: untouched.invoiceId }, include: { order: true } });
+    expect(partial.paymentStatus).toBe("PARTIAL");
+    expect(Number(partial.order.balanceDue)).toBe(500);
   });
 
   it("returns 404 for an unknown public invoice", async () => {
