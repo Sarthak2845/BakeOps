@@ -28,17 +28,20 @@ export const createOrderSchema = z.object({
 });
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 
+// Omitted fields stay as they are; null clears an optional field.
 export const updateOrderSchema = z.object({
-  deliveryDate: dateSchema.optional(),
-  occasionTag: z.string().max(60).optional(),
+  deliveryDate: dateSchema.nullable().optional(),
+  occasionTag: z.string().max(60).nullable().optional(),
   advancePaid: moneySchema.optional(),
-  notes: z.string().max(1000).optional(),
+  notes: z.string().max(1000).nullable().optional(),
   items: z.array(orderItemSchema).min(1).optional(),
 });
 export type UpdateOrderInput = z.infer<typeof updateOrderSchema>;
 
 export const updateOrderStatusSchema = z.object({
   status: orderStatusSchema,
+  // Stored only when the order moves to CANCELLED; ignored for any other status.
+  cancellationReason: z.string().trim().max(200).nullable().optional(),
 });
 export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;
 

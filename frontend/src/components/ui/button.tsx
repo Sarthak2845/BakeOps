@@ -5,7 +5,7 @@ import { BrandGradient, Colors, Fonts, FontSizes, Radii, Spacing, themedStyles }
 import { AppText } from './text';
 import { useTheme } from '@/lib/theme-context';
 
-export type ButtonVariant = 'primary' | 'success' | 'outline' | 'ghost';
+export type ButtonVariant = 'primary' | 'success' | 'danger' | 'outline' | 'ghost';
 
 export type ButtonProps = Omit<PressableProps, 'style'> & {
   label: string;
@@ -22,6 +22,10 @@ export function Button({ label, variant = 'primary', loading, fullWidth = true, 
 
   return (
     <Pressable
+      // Remount when the label or variant changes (e.g. "Mark ready" → "Delivered").
+      // Android otherwise keeps the old label's measurement and can leave the new
+      // text undrawn: an empty colored pill (#42).
+      key={`${variant}:${label}`}
       disabled={isDisabled}
       style={({ pressed }) => [
         styles.base,
@@ -36,7 +40,7 @@ export function Button({ label, variant = 'primary', loading, fullWidth = true, 
         <LinearGradient colors={BrandGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
       ) : null}
       {loading ? (
-        <ActivityIndicator color={variant === 'outline' || variant === 'ghost' ? Colors.text : Colors.white} />
+        <ActivityIndicator color={textColor(variant)} />
       ) : (
         <AppText
           variant="bodyBold"
@@ -56,6 +60,8 @@ function variantStyle(variant: ButtonVariant) {
   switch (variant) {
     case 'success':
       return { backgroundColor: Colors.success };
+    case 'danger':
+      return { backgroundColor: Colors.danger };
     case 'outline':
       return { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: Colors.border };
     case 'ghost':

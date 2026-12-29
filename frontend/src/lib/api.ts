@@ -192,10 +192,27 @@ export const ordersApi = {
       body: JSON.stringify(input),
     });
   },
-  updateStatus(id: string, status: OrderStatus) {
+  /** Omitted fields stay as they are; null clears an optional field. */
+  update(
+    id: string,
+    input: {
+      deliveryDate?: string | null;
+      occasionTag?: string | null;
+      advancePaid?: number;
+      notes?: string | null;
+      items?: { description: string; quantity: number; unitPrice: number }[];
+    }
+  ) {
+    return apiFetch<{ order: Order }>(`/api/orders/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+  /** `cancellationReason` is stored only when cancelling. */
+  updateStatus(id: string, status: OrderStatus, cancellationReason?: string | null) {
     return apiFetch<{ order: Order }>(`/api/orders/${id}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify(status === 'CANCELLED' ? { status, cancellationReason: cancellationReason ?? null } : { status }),
     });
   },
   remove(id: string) {

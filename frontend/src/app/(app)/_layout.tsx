@@ -17,6 +17,7 @@ export default function AppLayout() {
       <Stack.Protected guard={!needsSetup}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="receipt/[id]" />
+        <Stack.Screen name="customers/[id]" />
         <Stack.Screen name="insights" />
         <Stack.Screen name="products/index" />
         <Stack.Screen name="products/import" />

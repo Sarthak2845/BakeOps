@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
+import { CancelOrderModal } from '@/components/cancel-order-modal';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ErrorState } from '@/components/ui/error-state';
@@ -11,6 +12,7 @@ import { AppText } from '@/components/ui/text';
 import { useToast } from '@/components/ui/toast';
 import { Colors, Spacing, themedStyles } from '@/constants/theme';
 import { ordersApi } from '@/lib/api';
+import { UserFacingError } from '@/lib/errors';
 import { useAuth } from '@/lib/auth-context';
 import { formatDate, formatMoney } from '@/lib/format';
 import { copyToClipboard, openUrl, openWhatsApp } from '@/lib/links';
@@ -31,31 +33,45 @@ const PIPELINE_LABEL: Record<OrderStatus, string> = {
 export default function OrderDetailScreen() {
   useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { data: order, isLoading, isError, error, refetch, isRefetching } = useOrder(id);
+  const { data: order, isError, isFetching, error, refetch } = useOrder(id);
   const updateStatus = useUpdateOrderStatus();
   const generateInvoice = useGenerateInvoice();
   const [busy, setBusy] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const toast = useToast();
   const { business } = useAuth();
 
-  if (isError && !order) {
+  // After Create order this screen replaces the form, so there may be nothing
+  // under it in the Orders stack. Fall back to the list rather than a dead end.
+  function goBack() {
+    if (router.canGoBack()) router.back();
+    else router.replace('/orders');
+  }
+
+  if (!order) {
+    // Keep the header and a way back in every state without an order. A spinner
+    // alone hung here forever whenever the query wasn't fetching (no id yet, or
+    // paused offline): the page looked blank and couldn't be left.
+    const reason = !id
+      ? new UserFacingError('This order link is incomplete. Go back and open the order again.')
+      : isError
+        ? error
+        : new UserFacingError('The order didn’t load. Check your internet connection and try again.');
     return (
       <Screen>
         <View style={styles.headerRow}>
-          <Pressable onPress={() => router.back()} style={styles.backButton}>
+          <Pressable onPress={goBack} style={styles.backButton} accessibilityLabel="Back">
             <Ionicons name="chevron-back" size={20} color={Colors.text} />
           </Pressable>
           <AppText variant="h2">Order</AppText>
         </View>
-        <ErrorState error={error} title="Couldn’t load this order" onRetry={() => refetch()} retrying={isRefetching} />
-      </Screen>
-    );
-  }
-
-  if (isLoading || !order) {
-    return (
-      <Screen scroll={false} contentContainerStyle={styles.centerFill}>
-        <ActivityIndicator color={Colors.brand} />
+        {isFetching ? (
+          <View style={styles.loading}>
+            <ActivityIndicator color={Colors.brand} />
+          </View>
+        ) : (
+          <ErrorState error={reason} title="Couldn’t load this order" onRetry={id ? () => refetch() : undefined} />
+        )}
       </Screen>
     );
   }
@@ -63,6 +79,7 @@ export default function OrderDetailScreen() {
   const currentIndex = PIPELINE.indexOf(order.status);
   const nextStatus = order.status === 'CANCELLED' ? null : PIPELINE[currentIndex + 1];
   const canCancel = order.status !== 'DELIVERED' && order.status !== 'CANCELLED';
+  const canEdit = canCancel;
   const trackingUrl = business ? ordersApi.trackingUrl(business.slug, order.id) : null;
 
   function sendTrackingLink() {
@@ -86,7 +103,20 @@ export default function OrderDetailScreen() {
     try {
       await updateStatus.mutateAsync({ id: order!.id, status });
     } catch (err) {
-      toast.fromError(err, status === 'CANCELLED' ? 'Couldn’t cancel the order' : 'Couldn’t update the order');
+      toast.fromError(err, 'Couldn’t update the order');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelOrder(reason: string | null) {
+    setBusy(true);
+    try {
+      await updateStatus.mutateAsync({ id: order!.id, status: 'CANCELLED', cancellationReason: reason });
+      setCancelOpen(false);
+      toast.success('Order cancelled');
+    } catch (err) {
+      toast.fromError(err, 'Couldn’t cancel the order');
     } finally {
       setBusy(false);
     }
@@ -107,13 +137,24 @@ export default function OrderDetailScreen() {
   return (
     <Screen>
       <View style={styles.headerRow}>
-        <Pressable onPress={() => router.back()} style={styles.backButton}>
+        <Pressable onPress={goBack} style={styles.backButton} accessibilityLabel="Back">
           <Ionicons name="chevron-back" size={20} color={Colors.text} />
         </Pressable>
-        <View>
+        <View style={styles.headerTitle}>
           <AppText variant="eyebrow">Order</AppText>
-          <AppText variant="h2">{order.customer.name}</AppText>
+          <AppText variant="h2" numberOfLines={1}>
+            {order.customer.name}
+          </AppText>
         </View>
+        {canEdit ? (
+          <Pressable
+            onPress={() => router.push(`/orders/${order.id}/edit`)}
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel="Edit order">
+            <Ionicons name="pencil" size={18} color={Colors.brand} />
+          </Pressable>
+        ) : null}
       </View>
 
       <Card style={styles.contactCard}>
@@ -126,6 +167,13 @@ export default function OrderDetailScreen() {
           ) : null}
         </View>
         <View style={styles.contactActions}>
+          <Pressable
+            style={styles.iconButton}
+            onPress={() => router.push(`/customers/${order.customerId}`)}
+            accessibilityRole="button"
+            accessibilityLabel={`Edit ${order.customer.name}`}>
+            <Ionicons name="create-outline" size={18} color={Colors.text} />
+          </Pressable>
           <Pressable style={styles.iconButton} onPress={() => openWhatsApp(order.customer.phone, `Hi ${order.customer.name}!`).catch((e) => toast.fromError(e))}>
             <Ionicons name="logo-whatsapp" size={18} color={Colors.success} />
           </Pressable>
@@ -136,8 +184,13 @@ export default function OrderDetailScreen() {
       </Card>
 
       {order.status === 'CANCELLED' ? (
-        <Card tone="muted">
+        <Card tone="muted" style={styles.cancelledCard}>
           <AppText variant="bodyBold">This order was cancelled.</AppText>
+          {order.cancellationReason ? (
+            <AppText variant="body" color={Colors.textMuted}>
+              Reason: {order.cancellationReason}
+            </AppText>
+          ) : null}
         </Card>
       ) : (
         <View style={styles.pipeline}>
@@ -189,6 +242,15 @@ export default function OrderDetailScreen() {
         </AppText>
       ) : null}
 
+      {order.notes ? (
+        <Card tone="muted" style={styles.notesCard}>
+          <AppText variant="small" color={Colors.textMuted}>
+            Notes
+          </AppText>
+          <AppText variant="body">{order.notes}</AppText>
+        </Card>
+      ) : null}
+
       <View style={styles.actions}>
         {nextStatus ? <Button label={`Mark as ${PIPELINE_LABEL[nextStatus]}`} onPress={() => advance(nextStatus)} loading={busy} /> : null}
 
@@ -210,23 +272,35 @@ export default function OrderDetailScreen() {
         )}
 
         {canCancel ? (
-          <Button label="Cancel order" variant="ghost" onPress={() => advance('CANCELLED')} loading={busy} />
+          <Button label="Cancel order" variant="ghost" onPress={() => setCancelOpen(true)} disabled={busy} />
         ) : null}
       </View>
+
+      <CancelOrderModal visible={cancelOpen} onClose={() => setCancelOpen(false)} onConfirm={cancelOrder} busy={busy} />
     </Screen>
   );
 }
 
 const styles = themedStyles(() => ({
-  centerFill: {
+  loading: {
+    paddingVertical: Spacing.six,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  cancelledCard: {
+    gap: 4,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
     marginTop: Spacing.two,
+  },
+  headerTitle: {
+    flex: 1,
+  },
+  notesCard: {
+    gap: 2,
   },
   backButton: {
     width: 36,

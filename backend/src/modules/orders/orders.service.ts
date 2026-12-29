@@ -2,6 +2,7 @@ import { Prisma, type OrderStatus } from "@prisma/client";
 import { prisma } from "../../prisma";
 import { ApiError } from "../../utils/apiError";
 import { moduleLogger } from "../../utils/logger";
+import { settle } from "../../utils/settlement";
 import { MAX_MONEY } from "../../utils/validation";
 import type {
   CreateOrderInput,
@@ -145,11 +146,25 @@ export async function updateOrder(businessId: string, orderId: string, input: Up
     unitPrice: Number(i.unitPrice),
   }));
 
-  const { lineItems, totalAmount, balanceDue } = computeTotals(items, advancePaid);
+  const { lineItems, totalAmount, balanceDue: unpaid } = computeTotals(items, advancePaid);
+  let balanceDue = unpaid;
 
   const updated = await prisma.$transaction(async (tx) => {
     if (input.items) {
       await tx.orderItem.deleteMany({ where: { orderId } });
+    }
+
+    // A billed order may already have payments: the balance must count them, and
+    // the invoice's status follows the new total (the receipt and PDF render live).
+    if (order.invoice) {
+      const payments = await tx.payment.findMany({ where: { invoiceId: order.invoice.id } });
+      const paid = payments.reduce((sum, p) => sum + Number(p.amount), 0);
+      const settled = settle(totalAmount, advancePaid, paid);
+      balanceDue = settled.balanceDue;
+      await tx.invoice.update({
+        where: { id: order.invoice.id },
+        data: { paymentStatus: settled.paymentStatus },
+      });
     }
 
     return tx.order.update({
@@ -173,6 +188,7 @@ export async function updateOrder(businessId: string, orderId: string, input: Up
       orderId,
       changedFields: Object.keys(input).filter((k) => input[k as keyof UpdateOrderInput] !== undefined),
       itemsReplaced: Boolean(input.items),
+      invoiced: Boolean(order.invoice),
       totalAmount: { from: Number(order.totalAmount), to: totalAmount },
       balanceDue: { from: Number(order.balanceDue), to: balanceDue },
     },
@@ -182,7 +198,12 @@ export async function updateOrder(businessId: string, orderId: string, input: Up
   return updated;
 }
 
-export async function updateOrderStatus(businessId: string, orderId: string, status: string) {
+export async function updateOrderStatus(
+  businessId: string,
+  orderId: string,
+  status: string,
+  cancellationReason?: string | null
+) {
   const order = await findOrderOrThrow(businessId, orderId);
 
   try {
@@ -195,15 +216,26 @@ export async function updateOrderStatus(businessId: string, orderId: string, sta
     throw err;
   }
 
+  // The reason belongs to the act of cancelling: other statuses (and repeat
+  // cancels) leave it alone, so older clients that send only { status } still work.
+  const cancelling = status === "CANCELLED" && order.status !== "CANCELLED";
+  const reason = cancelling ? cancellationReason?.trim() || null : undefined;
+
   const updated = await prisma.order.update({
     where: { id: orderId },
-    data: { status: status as OrderStatus },
+    data: { status: status as OrderStatus, cancellationReason: reason },
     include: { items: true, customer: true, invoice: true },
   });
 
   if (order.status !== status) {
     log.info(
-      { event: "order.status_changed", orderId, fromStatus: order.status, toStatus: status },
+      {
+        event: "order.status_changed",
+        orderId,
+        fromStatus: order.status,
+        toStatus: status,
+        ...(cancelling ? { cancellationReason: reason } : {}),
+      },
       `order status ${order.status} -> ${status}`
     );
   }

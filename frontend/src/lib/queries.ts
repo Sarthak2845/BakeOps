@@ -26,6 +26,22 @@ export function useCreateCustomer() {
   });
 }
 
+export function useUpdateCustomer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: Parameters<typeof customersApi.update>[1] }) => customersApi.update(id, input),
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: ['customers'] });
+      qc.invalidateQueries({ queryKey: ['customer', vars.id] });
+      // Orders and invoices carry the customer's name and phone.
+      qc.invalidateQueries({ queryKey: ['orders'] });
+      qc.invalidateQueries({ queryKey: ['order'] });
+      qc.invalidateQueries({ queryKey: ['invoices'] });
+      qc.invalidateQueries({ queryKey: ['invoice'] });
+    },
+  });
+}
+
 export function useProducts(search: string, enabled = true) {
   return useQuery({
     queryKey: ['products', search],
@@ -86,14 +102,35 @@ export function useCreateOrder() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ordersApi.create,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['orders'] }),
+    onSuccess: ({ order }) => {
+      // Seed the detail cache so the order screen we open next renders at once
+      // instead of waiting on a second request.
+      qc.setQueryData(['order', order.id], order);
+      qc.invalidateQueries({ queryKey: ['orders'] });
+    },
+  });
+}
+
+export function useUpdateOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: Parameters<typeof ordersApi.update>[1] }) => ordersApi.update(id, input),
+    onSuccess: ({ order }) => {
+      qc.setQueryData(['order', order.id], order);
+      qc.invalidateQueries({ queryKey: ['orders'] });
+      qc.invalidateQueries({ queryKey: ['order', order.id] });
+      // A billed order's balance and payment status feed the Money tab.
+      qc.invalidateQueries({ queryKey: ['invoices'] });
+      if (order.invoice) qc.invalidateQueries({ queryKey: ['invoice', order.invoice.id] });
+    },
   });
 }
 
 export function useUpdateOrderStatus() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, status }: { id: string; status: OrderStatus }) => ordersApi.updateStatus(id, status),
+    mutationFn: ({ id, status, cancellationReason }: { id: string; status: OrderStatus; cancellationReason?: string | null }) =>
+      ordersApi.updateStatus(id, status, cancellationReason),
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: ['orders'] });
       qc.invalidateQueries({ queryKey: ['order', vars.id] });
