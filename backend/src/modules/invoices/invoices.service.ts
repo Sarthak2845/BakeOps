@@ -1,6 +1,7 @@
 import { prisma } from "../../prisma";
 import { ApiError } from "../../utils/apiError";
 import { moduleLogger } from "../../utils/logger";
+import { settle } from "../../utils/settlement";
 import { nextInvoiceNumber } from "./invoiceNumber";
 import { fetchLogoForPdf } from "./invoice.logo";
 import { renderInvoicePdf } from "./invoice.pdf";
@@ -107,12 +108,6 @@ export async function getPublicInvoice(slug: string, invoiceNumber: string) {
   return { business, invoice };
 }
 
-function recomputePaymentStatus(totalAmount: number, paidSoFar: number): "UNPAID" | "PARTIAL" | "PAID" {
-  if (paidSoFar <= 0) return "UNPAID";
-  if (paidSoFar >= totalAmount) return "PAID";
-  return "PARTIAL";
-}
-
 export async function addPayment(businessId: string, invoiceId: string, input: CreatePaymentInput) {
   const invoice = await findInvoiceOrThrow(businessId, invoiceId);
 
@@ -128,9 +123,11 @@ export async function addPayment(businessId: string, invoiceId: string, input: C
 
     const payments = await tx.payment.findMany({ where: { invoiceId } });
     const paidSoFar = payments.reduce((sum, p) => sum + Number(p.amount), 0);
-    const totalAmount = Number(invoice.order.totalAmount);
-    const paymentStatus = recomputePaymentStatus(totalAmount, paidSoFar);
-    const balanceDue = Math.max(0, Math.round((totalAmount - paidSoFar) * 100) / 100);
+    // Read the order inside the transaction: an edit may have changed its total or advance.
+    const order = await tx.order.findUniqueOrThrow({ where: { id: invoice.orderId } });
+    const totalAmount = Number(order.totalAmount);
+    const advancePaid = Number(order.advancePaid);
+    const { received, balanceDue, paymentStatus, overpaid } = settle(totalAmount, advancePaid, paidSoFar);
 
     await tx.order.update({ where: { id: invoice.orderId }, data: { balanceDue } });
 
@@ -139,7 +136,7 @@ export async function addPayment(businessId: string, invoiceId: string, input: C
       data: { paymentStatus },
       include: { order: { include: { items: true, customer: true } }, payments: true },
     });
-    return { result, paidSoFar, balanceDue, paymentStatus };
+    return { result, paidSoFar, advancePaid, received, totalAmount, balanceDue, paymentStatus, overpaid };
   });
 
   log.info(
@@ -151,21 +148,25 @@ export async function addPayment(businessId: string, invoiceId: string, input: C
       amount: input.amount,
       method: input.method,
       paidSoFar: updated.paidSoFar,
+      advancePaid: updated.advancePaid,
+      received: updated.received,
       balanceDue: updated.balanceDue,
       paymentStatus: { from: invoice.paymentStatus, to: updated.paymentStatus },
     },
     "payment recorded"
   );
-  if (updated.paidSoFar > Number(invoice.order.totalAmount)) {
+  if (updated.overpaid) {
     log.warn(
       {
         event: "invoice.overpaid",
         invoiceId,
         orderId: invoice.orderId,
+        advancePaid: updated.advancePaid,
         paidSoFar: updated.paidSoFar,
-        totalAmount: Number(invoice.order.totalAmount),
+        received: updated.received,
+        totalAmount: updated.totalAmount,
       },
-      "payments exceed invoice total"
+      "advance and payments exceed invoice total"
     );
   }
 
