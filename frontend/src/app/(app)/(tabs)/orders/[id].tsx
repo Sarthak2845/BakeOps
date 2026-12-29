@@ -12,6 +12,7 @@ import { AppText } from '@/components/ui/text';
 import { useToast } from '@/components/ui/toast';
 import { Colors, Spacing, themedStyles } from '@/constants/theme';
 import { ordersApi } from '@/lib/api';
+import { UserFacingError } from '@/lib/errors';
 import { useAuth } from '@/lib/auth-context';
 import { formatDate, formatMoney } from '@/lib/format';
 import { copyToClipboard, openUrl, openWhatsApp } from '@/lib/links';
@@ -32,7 +33,7 @@ const PIPELINE_LABEL: Record<OrderStatus, string> = {
 export default function OrderDetailScreen() {
   useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { data: order, isLoading, isError, error, refetch, isRefetching } = useOrder(id);
+  const { data: order, isError, isFetching, error, refetch } = useOrder(id);
   const updateStatus = useUpdateOrderStatus();
   const generateInvoice = useGenerateInvoice();
   const [busy, setBusy] = useState(false);
@@ -40,24 +41,37 @@ export default function OrderDetailScreen() {
   const toast = useToast();
   const { business } = useAuth();
 
-  if (isError && !order) {
+  // After Create order this screen replaces the form, so there may be nothing
+  // under it in the Orders stack. Fall back to the list rather than a dead end.
+  function goBack() {
+    if (router.canGoBack()) router.back();
+    else router.replace('/orders');
+  }
+
+  if (!order) {
+    // Keep the header and a way back in every state without an order. A spinner
+    // alone hung here forever whenever the query wasn't fetching (no id yet, or
+    // paused offline): the page looked blank and couldn't be left.
+    const reason = !id
+      ? new UserFacingError('This order link is incomplete. Go back and open the order again.')
+      : isError
+        ? error
+        : new UserFacingError('The order didn’t load. Check your internet connection and try again.');
     return (
       <Screen>
         <View style={styles.headerRow}>
-          <Pressable onPress={() => router.back()} style={styles.backButton}>
+          <Pressable onPress={goBack} style={styles.backButton} accessibilityLabel="Back">
             <Ionicons name="chevron-back" size={20} color={Colors.text} />
           </Pressable>
           <AppText variant="h2">Order</AppText>
         </View>
-        <ErrorState error={error} title="Couldn’t load this order" onRetry={() => refetch()} retrying={isRefetching} />
-      </Screen>
-    );
-  }
-
-  if (isLoading || !order) {
-    return (
-      <Screen scroll={false} contentContainerStyle={styles.centerFill}>
-        <ActivityIndicator color={Colors.brand} />
+        {isFetching ? (
+          <View style={styles.loading}>
+            <ActivityIndicator color={Colors.brand} />
+          </View>
+        ) : (
+          <ErrorState error={reason} title="Couldn’t load this order" onRetry={id ? () => refetch() : undefined} />
+        )}
       </Screen>
     );
   }
@@ -123,7 +137,7 @@ export default function OrderDetailScreen() {
   return (
     <Screen>
       <View style={styles.headerRow}>
-        <Pressable onPress={() => router.back()} style={styles.backButton}>
+        <Pressable onPress={goBack} style={styles.backButton} accessibilityLabel="Back">
           <Ionicons name="chevron-back" size={20} color={Colors.text} />
         </Pressable>
         <View style={styles.headerTitle}>
@@ -268,7 +282,8 @@ export default function OrderDetailScreen() {
 }
 
 const styles = themedStyles(() => ({
-  centerFill: {
+  loading: {
+    paddingVertical: Spacing.six,
     alignItems: 'center',
     justifyContent: 'center',
   },
