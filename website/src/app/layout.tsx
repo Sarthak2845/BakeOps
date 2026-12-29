@@ -1,10 +1,10 @@
 import type { Metadata, Viewport } from 'next';
-import { Figtree, Fredoka } from 'next/font/google';
+// Fonts ship with the site (Fontsource, OFL) instead of next/font/google, so the
+// build never has to reach Google Fonts. Render's builds failed there.
+import '@fontsource-variable/fredoka';
+import '@fontsource-variable/figtree';
 import { SITE_NAME, SITE_URL, TAGLINE } from '@/lib/site';
 import './globals.css';
-
-const fredoka = Fredoka({ subsets: ['latin'], weight: ['500', '600', '700'], variable: '--font-fredoka', display: 'swap' });
-const figtree = Figtree({ subsets: ['latin'], weight: ['400', '500', '600', '700', '800'], variable: '--font-figtree', display: 'swap' });
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -40,7 +40,7 @@ const themeScript = `(function(){try{var t=localStorage.getItem('bakeops.theme')
 // footer in (site)/layout.tsx; the customer tracking page stays chrome-free.
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${fredoka.variable} ${figtree.variable}`} suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
