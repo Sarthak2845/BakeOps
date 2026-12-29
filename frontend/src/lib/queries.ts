@@ -102,7 +102,12 @@ export function useCreateOrder() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ordersApi.create,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['orders'] }),
+    onSuccess: ({ order }) => {
+      // Seed the detail cache so the order screen we open next renders at once
+      // instead of waiting on a second request.
+      qc.setQueryData(['order', order.id], order);
+      qc.invalidateQueries({ queryKey: ['orders'] });
+    },
   });
 }
 

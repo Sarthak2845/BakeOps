@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -175,7 +175,10 @@ export default function NewOrderScreen() {
       });
 
       toast.success('Order created');
-      router.replace(`/orders/${order.id}`);
+      // Close the keyboard before swapping screens, and pass the id as an explicit
+      // param so the order screen never mounts without one.
+      Keyboard.dismiss();
+      router.replace({ pathname: '/orders/[id]', params: { id: order.id } });
     } catch (err) {
       setErrors((prev) => ({ ...prev, ...getFieldErrors(err) }));
       setFormError(getErrorMessage(err, 'Could not create the order. Please try again.'));
