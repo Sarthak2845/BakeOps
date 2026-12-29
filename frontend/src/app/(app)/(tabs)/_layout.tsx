@@ -4,6 +4,7 @@ import { Link } from 'expo-router';
 import { TabList, TabSlot, TabTrigger, Tabs, type TabTriggerSlotProps } from 'expo-router/ui';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ReminderSync } from '@/components/reminder-sync';
 import { AppText } from '@/components/ui/text';
@@ -29,6 +30,10 @@ TabButton.displayName = 'TabButton';
 
 export default function TabsLayout() {
   useTheme();
+  // The app draws edge to edge, so Android's navigation bar (3 buttons or the
+  // gesture handle) sits over the bottom of the screen. Lift the tab bar above it.
+  const insets = useSafeAreaInsets();
+  const bottomPad = Platform.OS === 'ios' ? Math.max(Spacing.four, insets.bottom) : Spacing.two + insets.bottom;
   return (
     <Tabs>
       <ReminderSync />
@@ -41,7 +46,7 @@ export default function TabsLayout() {
         <TabTrigger name="profile" href="/profile" />
       </TabList>
 
-      <View style={styles.bar}>
+      <View style={[styles.bar, { paddingBottom: bottomPad }]}>
         <TabTrigger name="index" href="/" resetOnFocus asChild>
           <TabButton icon="home" label="Today" />
         </TabTrigger>
@@ -87,7 +92,6 @@ const styles = themedStyles(() => ({
     backgroundColor: Colors.card,
     paddingHorizontal: Spacing.two,
     paddingTop: Spacing.two,
-    paddingBottom: Platform.select({ ios: Spacing.four, default: Spacing.two }),
     borderTopLeftRadius: Radii.xl,
     borderTopRightRadius: Radii.xl,
     ...Platform.select({
