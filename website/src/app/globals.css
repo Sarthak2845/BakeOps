@@ -18,8 +18,8 @@
   --shadow: 0 10px 40px rgba(76, 29, 149, 0.1);
   --shadow-lg: 0 30px 80px rgba(76, 29, 149, 0.22);
   --radius: 24px;
-  --display: var(--font-fredoka), 'Fredoka', system-ui, sans-serif;
-  --body: var(--font-figtree), 'Figtree', system-ui, sans-serif;
+  --display: 'Fredoka Variable', 'Fredoka', system-ui, sans-serif;
+  --body: 'Figtree Variable', 'Figtree', system-ui, sans-serif;
   color-scheme: light;
 }
 
